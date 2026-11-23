@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winterweken/hauntty/main/assets/icons/hauntty-mark-on-dark.svg">
+    <img src="https://raw.githubusercontent.com/winterweken/hauntty/main/assets/icons/hauntty-mark-on-light.svg" alt="hauntty" width="120">
+  </picture>
+</p>
+
 # hauntty 🏚️⚡️👻
 
 A fast, keyboard-driven **TUI theme, settings & prompt manager for the [Ghostty](https://ghostty.org) terminal**.
