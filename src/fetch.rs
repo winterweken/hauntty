@@ -98,6 +98,23 @@ pub fn download_theme(remote: &RemoteTheme, dest_dir: &Path) -> Result<PathBuf> 
     Ok(dest)
 }
 
+/// Download one curated shader's source from its pinned upstream URL. The
+/// caller validates and installs it (`shaders::install`); nothing is written
+/// here.
+pub fn download_shader(spec: &crate::shaders::ShaderSpec) -> Result<String> {
+    let body = ureq::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .get(&spec.download_url())
+        .set("User-Agent", USER_AGENT)
+        .call()
+        .with_context(|| format!("downloading shader {}", spec.name))?
+        .into_string()
+        .context("reading shader body")?;
+    crate::shaders::validate(&body).with_context(|| format!("checking {}", spec.name))?;
+    Ok(body)
+}
+
 /// List community Starship presets available for download from GitHub.
 ///
 /// `git_ref` pins the listing — and the download URLs GitHub derives from it —
@@ -315,5 +332,14 @@ mod tests {
     fn live_listing_refuses_unknown_ref() {
         let err = list_remote_starship_presets(Some("v99.99.99")).unwrap_err();
         assert!(format!("{err:#}").contains("not falling back"));
+    }
+
+    #[test]
+    #[ignore = "network: downloads every curated shader"]
+    fn live_every_catalog_shader_downloads_and_validates() {
+        for spec in crate::shaders::CATALOG {
+            let body = download_shader(spec).unwrap_or_else(|e| panic!("{}: {e:#}", spec.id));
+            assert!(body.contains("mainImage"), "{}", spec.id);
+        }
     }
 }
