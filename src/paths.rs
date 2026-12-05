@@ -56,6 +56,21 @@ impl Paths {
             .cloned()
             .collect()
     }
+
+    /// Where hauntty installs custom shaders: `<config-dir>/shaders`, a sibling
+    /// of the user theme directory. Created on demand.
+    pub fn shader_dir(&self) -> PathBuf {
+        self.config_dir().join("shaders")
+    }
+
+    /// The directory holding the Ghostty config file (relative `custom-shader`
+    /// paths resolve against it).
+    pub fn config_dir(&self) -> PathBuf {
+        self.user_theme_dir
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(ghostty_config_dir)
+    }
 }
 
 /// `<config-dir>/ghostty` following XDG, defaulting to `~/.config/ghostty`.
