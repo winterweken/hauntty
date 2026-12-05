@@ -1240,7 +1240,7 @@ impl App {
                 return;
             }
             let len = f.filtered.len() as i32;
-            f.selected = (f.selected as i32 + delta).clamp(0, len - 1) as usize;
+            f.selected = (f.selected as i32).saturating_add(delta).clamp(0, len - 1) as usize;
         }
     }
 
@@ -1908,5 +1908,45 @@ mod tests {
 
         app.move_shader(-(i32::MAX));
         assert_eq!(app.shader_selected, 0, "Home must land on the first shader");
+    }
+
+    #[test]
+    fn end_and_home_jump_to_the_last_and_first_theme() {
+        let (mut app, dir) = test_app("theme-ends", "font-size = 14\n");
+        let bundled = dir.0.join("bundled");
+        for name in ["Aardvark", "Mongoose", "Zebra"] {
+            std::fs::write(bundled.join(name), "foreground = #f8f8f2\n").unwrap();
+        }
+        app.reload_themes();
+        let last = app.filtered.len() - 1;
+        assert!(last > 0, "need several themes to jump between");
+
+        app.move_theme(1);
+        app.move_theme(i32::MAX);
+        assert_eq!(app.theme_selected, last, "End must land on the last theme");
+
+        app.move_theme(-(i32::MAX));
+        assert_eq!(app.theme_selected, 0, "Home must land on the first theme");
+    }
+
+    #[test]
+    fn end_and_home_jump_to_the_last_and_first_starship_preset() {
+        let (mut app, _dir) = test_app("starship-ends", "font-size = 14\n");
+        app.recompute_starship_filter();
+        let last = app.starship_filtered.len() - 1;
+        assert!(last > 0, "need several presets to jump between");
+
+        app.move_starship(1);
+        app.move_starship(i32::MAX);
+        assert_eq!(
+            app.starship_selected, last,
+            "End must land on the last preset"
+        );
+
+        app.move_starship(-(i32::MAX));
+        assert_eq!(
+            app.starship_selected, 0,
+            "Home must land on the first preset"
+        );
     }
 }
