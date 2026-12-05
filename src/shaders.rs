@@ -330,6 +330,12 @@ pub fn ensure_replaceable(config: &ConfigDocument) -> Result<()> {
 /// shaders, which would otherwise be silently collapsed.
 pub fn activate(config: &mut ConfigDocument, shader_path: &Path) -> Result<()> {
     ensure_replaceable(config)?;
+    // Ghostty resolves a relative `custom-shader` against the config
+    // directory, so a relative install path (which a relative `--config` or
+    // `HAUNTTY_CONFIG` produces) would be resolved a second time and point at
+    // nothing. Absolute paths pass through unchanged.
+    let shader_path = std::path::absolute(shader_path)
+        .with_context(|| format!("cannot resolve {}", shader_path.display()))?;
     let s = shader_path
         .to_str()
         .ok_or_else(|| anyhow!("shader path is not valid UTF-8"))?;
@@ -480,6 +486,34 @@ mod tests {
         let dir = d.0.join("shaders");
         let doc = ConfigDocument::parse(d.0.join("config"), "custom-shader = shaders/bloom.glsl\n");
         assert!(is_active(&doc, &d.0, &dir, spec("bloom")));
+    }
+
+    #[test]
+    fn activate_writes_an_absolute_path() {
+        // A relative `--config test-config/config` makes shader_dir() relative
+        // too. Written verbatim, Ghostty would resolve the value a second time
+        // against the config directory and look for
+        // test-config/test-config/shaders/bloom.glsl, which does not exist —
+        // activation would report success and load nothing.
+        let d = tempdir("relpath");
+        let mut doc = ConfigDocument::parse(d.0.join("config"), "font-size = 14\n");
+        activate(&mut doc, Path::new("test-config/shaders/bloom.glsl")).unwrap();
+
+        let rendered = doc.render();
+        let value = rendered
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("custom-shader = "))
+            .expect("a custom-shader line")
+            .trim_matches('"');
+        assert!(
+            Path::new(value).is_absolute(),
+            "a relative custom-shader is resolved against the config dir, so \
+             the written path must be absolute: {value}"
+        );
+        assert!(
+            Path::new(value).ends_with("test-config/shaders/bloom.glsl"),
+            "{value}"
+        );
     }
 
     #[test]
