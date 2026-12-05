@@ -241,6 +241,25 @@ returns from the browser to the path field.
 
 ## What's new
 
+### v1.2.0
+
+- **Custom shaders** — press `5` for a curated list of popular community Ghostty
+  shaders: cursor effects that animate as you type and move (smear, blaze, warp,
+  ripple, sonic boom) and screen-wide effects (CRT, bloom, starfield, code rain).
+  `Enter` downloads the selected shader to `<config-dir>/shaders/` and points
+  `custom-shader` at it; `x` clears every `custom-shader` line. Shader source is never
+  bundled — each file is fetched from its upstream repository pinned to a reviewed
+  commit and keeps its own license, shown alongside the shader. An installed copy is
+  never overwritten, so edits you make to it survive switching back and forth, and
+  hauntty refuses to replace a stack of several `custom-shader` lines rather than
+  silently collapsing it to one.
+
+> **Why 1.2.0 and not 1.1.1.** The Shaders tab adds a capability rather than
+> correcting one, so semver makes this a minor release; a patch number would tell
+> anyone reading the version — or the Homebrew formula — that nothing new had
+> landed. Nothing existing changes behaviour and no config hauntty already wrote
+> needs rewriting, so there is no reason to go to 2.0.0 either.
+
 ### v1.1.0
 
 - **Customize a theme's colors in place** — press `c` on the Themes tab to edit the
@@ -255,16 +274,6 @@ returns from the browser to the path field.
   notes, and a confirmation step before any installer runs.
 - **Browse for the file to import** — the `.itermcolors` import prompt now includes a
   file browser (`Tab`), alongside drag-and-drop and typed paths.
-- **Custom shaders** — press `5` for a curated list of popular community Ghostty
-  shaders: cursor effects that animate as you type and move (smear, blaze, warp,
-  ripple, sonic boom) and screen-wide effects (CRT, bloom, starfield, code rain).
-  `Enter` downloads the selected shader to `<config-dir>/shaders/` and points
-  `custom-shader` at it; `x` clears every `custom-shader` line. Shader source is never
-  bundled — each file is fetched from its upstream repository pinned to a reviewed
-  commit and keeps its own license, shown alongside the shader. An installed copy is
-  never overwritten, so edits you make to it survive switching back and forth, and
-  hauntty refuses to replace a stack of several `custom-shader` lines rather than
-  silently collapsing it to one.
 - **Starship presets now match your installed Starship.** Presets were listed from the
   starship repo's `main` branch, so they could reference modules newer than any
   released binary — `catppuccin-powerline` gaining `[jj_bookmark]` produced
