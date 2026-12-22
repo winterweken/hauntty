@@ -13,22 +13,22 @@ class Hauntty < Formula
   on_macos do
     on_arm do
       url "https://github.com/winterweken/hauntty/releases/download/v#{version}/hauntty-v#{version}-aarch64-apple-darwin.tar.gz"
-      sha256 "ff5e6327e155894fad291d316c6f68360790bc0e68c1aba368e173ed6431984c"
+      sha256 "0fb796d6a49b2269d12f2007417c38b65c7d43adfb400df2f2c190811e8a9ca3"
     end
     on_intel do
       url "https://github.com/winterweken/hauntty/releases/download/v#{version}/hauntty-v#{version}-x86_64-apple-darwin.tar.gz"
-      sha256 "0b0502aee5ea5135b45e50ce5b5410e92716c3c10a93a3bfdcc793db109aa8b5"
+      sha256 "d7aff144e7713d38d266fe34b08842953ffcd0fc4729fff00945b95bc8bfe76f"
     end
   end
 
   on_linux do
     on_arm do
       url "https://github.com/winterweken/hauntty/releases/download/v#{version}/hauntty-v#{version}-aarch64-unknown-linux-gnu.tar.gz"
-      sha256 "6b80fe686126e6a9cb4c0d35011e8b47c0aee607840f2ba56457cc0ee5047c31"
+      sha256 "32081974eb8c4be9d42ba9fb0c572aedfa223cf8e99231f774d1659805c3ab70"
     end
     on_intel do
       url "https://github.com/winterweken/hauntty/releases/download/v#{version}/hauntty-v#{version}-x86_64-unknown-linux-gnu.tar.gz"
-      sha256 "d21f1b3f31c0851ab411f065162112ceb0325514cf3e0136b2260bb9a37435c9"
+      sha256 "ab4d55b8aea3cf8f41f39036bfccb82678413ec7c1626ec86bb9c2f295d7e2f6"
     end
   end
 
