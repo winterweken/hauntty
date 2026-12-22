@@ -163,6 +163,20 @@ fn renders_and_handles_input_without_panicking() {
         .unwrap()
         .contains("simulated interruption"));
     handle_key(&mut app, key(KeyCode::Tab));
+    assert_eq!(app.tab, Tab::Shaders);
+    handle_key(&mut app, key(KeyCode::Down));
+    assert_eq!(app.shader_selected, 1);
+    // End/Home from a non-zero row: the jump used to overflow the i32 cursor.
+    handle_key(&mut app, key(KeyCode::End));
+    assert_eq!(app.shader_selected, hauntty::shaders::CATALOG.len() - 1);
+    handle_key(&mut app, key(KeyCode::Home));
+    assert_eq!(app.shader_selected, 0);
+    handle_key(&mut app, key(KeyCode::Down));
+    for (width, height) in [(120, 32), (80, 24), (30, 10), (1, 1)] {
+        let mut small = Terminal::new(TestBackend::new(width, height)).unwrap();
+        small.draw(|f| ui::render(f, &app)).unwrap();
+    }
+    handle_key(&mut app, key(KeyCode::Tab));
     assert_eq!(app.tab, Tab::Themes);
     handle_key(&mut app, key(KeyCode::Char('/')));
 

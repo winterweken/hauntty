@@ -203,6 +203,14 @@ pub fn registry() -> Vec<SettingSpec> {
             default: "true",
         },
         SettingSpec {
+            key: "custom-shader-animation",
+            label: "Shader animation",
+            help: "When custom shaders animate. Cursor shaders freeze when the \
+                   window loses focus unless this is always.",
+            widget: Select(&["true", "false", "always"]),
+            default: "true",
+        },
+        SettingSpec {
             key: "copy-on-select",
             label: "Copy on select",
             help: "Copy selected text automatically.",

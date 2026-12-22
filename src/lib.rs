@@ -16,6 +16,7 @@ pub mod apply;
 pub mod config;
 pub mod paths;
 pub mod settings;
+pub mod shaders;
 pub mod starship;
 pub mod theme;
 pub mod tools;

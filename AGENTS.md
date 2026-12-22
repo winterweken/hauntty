@@ -24,9 +24,13 @@ in `Cargo.toml` and the MSRV job in `.github/workflows/ci.yml` in sync.
 - `src/settings.rs`: editable settings registry and widget definitions.
 - `src/paths.rs`: platform-specific config and theme discovery.
 - `src/starship.rs`: Starship detection, presets, installation, and config writes.
+- `src/shaders.rs`: curated custom-shader catalog (pinned upstream commits, never
+  bundled), install, and `custom-shader` config edits for the Shaders tab.
 - `src/import.rs`, `src/import_path.rs`, `src/fetch.rs`, and `src/update.rs`: optional
   iTerm2 import, its path-entry file browser, the online theme/preset catalogs, and
   the release update check.
+- Shader files are downloaded on demand by `fetch::download_shader`; keep the
+  catalog pinned to full commit SHAs and never overwrite an installed shader.
 - `tests/`: config round trips, file application, and Starship integration tests.
   Unit tests live beside implementation; TUI smoke tests are in `src/smoke_test.rs`.
 

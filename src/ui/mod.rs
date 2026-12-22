@@ -37,6 +37,7 @@ pub fn render(f: &mut Frame, app: &App) {
         Tab::Settings => render_settings(f, chunks[1], app),
         Tab::Starship => render_starship(f, chunks[1], app),
         Tab::Tools => tools::render(f, chunks[1], app),
+        Tab::Shaders => render_shaders(f, chunks[1], app),
     }
     render_help_bar(f, chunks[2], app);
 
@@ -63,6 +64,7 @@ fn render_tabs(f: &mut Frame, area: Rect, app: &App) {
         (Tab::Settings, "Settings"),
         (Tab::Starship, "Starship"),
         (Tab::Tools, "Tools"),
+        (Tab::Shaders, "Shaders"),
     ]
     .into_iter()
     .enumerate()
@@ -450,6 +452,7 @@ fn hints(app: &App) -> Vec<Hint> {
             ("b", "Homebrew"),
             ("PgUp/Dn", "details"),
         ],
+        (Tab::Shaders, _) => vec![("↑↓", "move"), ("↵", "use shader"), ("x", "turn off")],
     };
     if app.mode == Mode::Normal {
         keys.extend([("tab", "next tab"), ("?", "help"), ("q", "quit")]);
@@ -496,6 +499,133 @@ fn render_help_bar(f: &mut Frame, area: Rect, app: &App) {
         ));
     }
     f.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+/// The Shaders tab: the curated catalog on the left, the selected shader's
+/// provenance and state on the right.
+fn render_shaders(f: &mut Frame, area: Rect, app: &App) {
+    use hauntty::shaders::{ShaderKind, CATALOG};
+
+    let (list_area, detail_area) = list_and_preview(area, 40);
+
+    let name_width = (list_area.width as usize).saturating_sub(12).max(8);
+    let items: Vec<ListItem> = CATALOG
+        .iter()
+        .map(|spec| {
+            let (installed, active) = app.shader_state(spec);
+            // ● the config loads it, ✓ downloaded but not loaded.
+            let mark = if active {
+                Span::styled("● ", Style::default().fg(GREEN).bold())
+            } else if installed {
+                Span::styled("✓ ", Style::default().fg(MUTED))
+            } else {
+                Span::raw("  ")
+            };
+            ListItem::new(Line::from(vec![
+                mark,
+                Span::styled(
+                    format!(
+                        "{:<width$}",
+                        truncate(spec.name, name_width),
+                        width = name_width
+                    ),
+                    Style::default().fg(TEXT),
+                ),
+                Span::styled(
+                    format!(" {}", spec.kind.label()),
+                    Style::default().fg(MUTED),
+                ),
+            ]))
+        })
+        .collect();
+
+    let list = List::new(items)
+        .block(style::panel(style::list_title(
+            "shaders",
+            app.shader_selected,
+            CATALOG.len(),
+        )))
+        .highlight_style(style::selection())
+        .highlight_symbol(CURSOR);
+    let mut state = ListState::default();
+    state.select(Some(app.shader_selected));
+    f.render_stateful_widget(list, list_area, &mut state);
+    style::scrollbar(f, list_area, CATALOG.len(), app.shader_selected);
+
+    let Some(detail_area) = detail_area else {
+        return;
+    };
+    let Some(spec) = app.current_shader() else {
+        return;
+    };
+    let (installed, active) = app.shader_state(spec);
+    let path = hauntty::shaders::installed_path(&app.paths.shader_dir(), spec);
+    let label = |s: &str| Span::styled(format!("{s:<9}"), Style::default().fg(MUTED));
+    let status = if active {
+        Span::styled("● active", Style::default().fg(GREEN).bold())
+    } else if installed {
+        Span::styled("downloaded — ↵ to use", Style::default().fg(TEXT))
+    } else {
+        Span::styled(
+            "not downloaded — ↵ to download & use",
+            Style::default().fg(TEXT),
+        )
+    };
+
+    let mut lines = vec![
+        Line::from(Span::styled(spec.name, Style::default().fg(ACCENT).bold())),
+        Line::from(Span::styled(spec.description, Style::default().fg(MUTED))),
+        Line::from(""),
+        Line::from(vec![label("Status"), status]),
+        Line::from(vec![label("Type"), Span::raw(spec.kind.label())]),
+        Line::from(vec![
+            label("Source"),
+            Span::styled(spec.source_url(), Style::default().fg(ACCENT)),
+        ]),
+        Line::from(vec![label("License"), Span::raw(spec.license)]),
+        Line::from(vec![label("File"), Span::raw(tilde(&path))]),
+    ];
+
+    #[cfg(feature = "online")]
+    if app.fetching {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            format!("{} downloading…", app.spinner_frame()),
+            Style::default().fg(ACCENT),
+        )));
+    }
+
+    lines.push(Line::from(""));
+    let stacked = app.config.count(hauntty::shaders::CONFIG_KEY);
+    if stacked > 1 {
+        lines.push(Line::from(Span::styled(
+            format!(
+                "Your config stacks {stacked} custom-shader lines; press x to clear \
+                 them before choosing one here."
+            ),
+            Style::default().fg(YELLOW),
+        )));
+    }
+    if spec.kind == ShaderKind::Cursor
+        && app.config.get_single("custom-shader-animation") != Some("always")
+    {
+        lines.push(Line::from(Span::styled(
+            "Tip: cursor effects can freeze when Ghostty loses focus — set \
+             Settings › Shader animation to always.",
+            Style::default().fg(MUTED),
+        )));
+    }
+    lines.push(Line::from(Span::styled(
+        "Shaders render in Ghostty, not here — reload with ⌘⇧, to see it.",
+        Style::default().fg(MUTED),
+    )));
+
+    f.render_widget(
+        Paragraph::new(lines)
+            .block(style::panel(" shader "))
+            .wrap(Wrap { trim: true }),
+        detail_area,
+    );
 }
 
 fn render_starship(f: &mut Frame, area: Rect, app: &App) {
@@ -790,13 +920,13 @@ fn render_help_overlay(f: &mut Frame, area: Rect, app: &App) {
         themes.push_str(" · f fetch");
         starship.push_str(" · f fetch");
     }
-    let sections: [(&str, &str); 7] = [
+    let sections: [(&str, &str); 8] = [
         (
             "Global",
             if cfg!(feature = "online") {
-                "Tab/Shift-Tab switch tab · 1-4 jump · u check for update · ? help · q quit"
+                "Tab/Shift-Tab switch tab · 1-5 jump · u check for update · ? help · q quit"
             } else {
-                "Tab/Shift-Tab switch tab · 1-4 jump · ? help · q quit"
+                "Tab/Shift-Tab switch tab · 1-5 jump · ? help · q quit"
             },
         ),
         ("Lists", "↑↓ or j/k move · g/G first/last · PgUp/PgDn page"),
@@ -810,6 +940,10 @@ fn render_help_overlay(f: &mut Frame, area: Rect, app: &App) {
         (
             "Tools",
             "Enter review install · r refresh · b Homebrew · PgUp/PgDn details",
+        ),
+        (
+            "Shaders",
+            "Enter download & use · x turn shaders off · g/G first/last",
         ),
     ];
 
@@ -1026,6 +1160,14 @@ fn wrap_words(text: &str, width: usize) -> Vec<String> {
         lines.push(line);
     }
     lines
+}
+
+/// Display a path with the home directory shortened to `~`.
+fn tilde(path: &std::path::Path) -> String {
+    match dirs::home_dir().and_then(|h| path.strip_prefix(h).ok().map(|r| r.to_path_buf())) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
 }
 
 fn truncate(s: &str, max: usize) -> String {

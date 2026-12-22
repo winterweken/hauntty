@@ -122,16 +122,18 @@ fn handle_normal(app: &mut App, key: KeyEvent) {
                 Tab::Themes => Tab::Settings,
                 Tab::Settings => Tab::Starship,
                 Tab::Starship => Tab::Tools,
-                Tab::Tools => Tab::Themes,
+                Tab::Tools => Tab::Shaders,
+                Tab::Shaders => Tab::Themes,
             };
             return;
         }
         KeyCode::BackTab => {
             app.tab = match app.tab {
-                Tab::Themes => Tab::Tools,
+                Tab::Themes => Tab::Shaders,
                 Tab::Settings => Tab::Themes,
                 Tab::Starship => Tab::Settings,
                 Tab::Tools => Tab::Starship,
+                Tab::Shaders => Tab::Tools,
             };
             return;
         }
@@ -149,6 +151,10 @@ fn handle_normal(app: &mut App, key: KeyEvent) {
         }
         KeyCode::Char('4') => {
             app.tab = Tab::Tools;
+            return;
+        }
+        KeyCode::Char('5') => {
+            app.tab = Tab::Shaders;
             return;
         }
         KeyCode::Char('?') => {
@@ -230,6 +236,17 @@ fn handle_normal(app: &mut App, key: KeyEvent) {
             KeyCode::Char('i') => app.install_starship(),
             #[cfg(feature = "online")]
             KeyCode::Char('f') => app.start_starship_fetch(),
+            _ => {}
+        },
+        Tab::Shaders => match key.code {
+            KeyCode::Up | KeyCode::Char('k') => app.move_shader(-1),
+            KeyCode::Down | KeyCode::Char('j') => app.move_shader(1),
+            KeyCode::PageUp => app.move_shader(-5),
+            KeyCode::PageDown => app.move_shader(5),
+            KeyCode::Home | KeyCode::Char('g') => app.move_shader(-(i32::MAX)),
+            KeyCode::End | KeyCode::Char('G') => app.move_shader(i32::MAX),
+            KeyCode::Enter => app.activate_selected_shader(),
+            KeyCode::Char('x') => app.clear_shaders(),
             _ => {}
         },
     }
