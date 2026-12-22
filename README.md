@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winterweken/hauntty/main/assets/icons/hauntty-mark-on-dark.svg">
+    <img src="https://raw.githubusercontent.com/winterweken/hauntty/main/assets/icons/hauntty-mark-on-light.svg" alt="hauntty" width="120">
+  </picture>
+</p>
+
 # hauntty 🏚️⚡️👻
 
 A fast, keyboard-driven **TUI theme, settings & prompt manager for the [Ghostty](https://ghostty.org) terminal**.
@@ -25,6 +32,9 @@ write.
   [Starship](https://starship.rs) prompt presets (Tokyo Night, Gruvbox Rainbow, Pastel
   Powerline, Pure, and more) with automatic config backups.
 - **Import iTerm2 `.itermcolors`** files, converted to Ghostty themes.
+- **Custom shaders** — pick a cursor effect (smear, blaze, warp, ripple…) or a
+  screen effect (CRT, bloom, starfield) from a curated list; downloaded on demand
+  from the upstream repos and switched with one key.
 - **Fetch more themes** on demand from the upstream
   [iTerm2-Color-Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes) catalog.
 - **Terminal tool setup** — install lazydocker, Midnight Commander, lazygit,
@@ -116,10 +126,10 @@ hauntty --check-update        # ask GitHub whether a newer release is published
 
 | Key | Action |
 |-----|--------|
-| `Tab` / `Shift-Tab` / `1` `2` `3` `4` | switch between Themes, Settings, Starship, and Tools |
+| `Tab` / `Shift-Tab` / `1`–`5` | switch between Themes, Settings, Starship, Tools, and Shaders |
 | `↑ ↓` / `j k` | move selection |
 | `g` `G` / `Home` `End` | jump to the first / last item in a list |
-| `PgUp` `PgDn` | move several rows at once (Themes, Settings, Starship) / scroll the details pane (Tools) |
+| `PgUp` `PgDn` | move several rows at once (Themes, Settings, Starship, Shaders) / scroll the details pane (Tools) |
 | `/` | filter themes or Starship presets |
 | `Enter` | apply theme / edit setting / apply Starship preset |
 | `c` | customize the selected theme's colors (Themes) |
@@ -131,11 +141,32 @@ hauntty --check-update        # ask GitHub whether a newer release is published
 | `s` | save settings changes |
 | `Enter` / `i` | review installation (Tools); `y` confirms |
 | `r` / `b` | refresh tool status / set up Homebrew (Tools) |
+| `Enter` / `x` | download & use a shader / turn shaders off (Shaders) |
 | `?` | help |
 | `q` | quit |
 
 > **Note:** Ghostty applies config changes on reload. After hauntty writes your
 > config, reload Ghostty with **⌘⇧,** (`cmd+shift+,`) to see the change.
+
+### Custom shaders
+
+Press `5` for the Shaders tab: a curated list of popular community Ghostty
+shaders — cursor effects that animate as you type and move, and screen-wide
+effects. `Enter` downloads the selected shader (first use only) to
+`<config-dir>/shaders/` and points `custom-shader` at it; `x` removes every
+`custom-shader` line. Both save with the usual timestamped backup.
+
+- Shader files are never bundled with hauntty. Each is fetched from its upstream
+  repository, pinned to a reviewed commit, and keeps its own license (shown in the
+  tab). Credit: [KroneCorylus/ghostty-shader-playground](https://github.com/KroneCorylus/ghostty-shader-playground),
+  [sahaj-b/cursor-shaders](https://github.com/sahaj-b/cursor-shaders), and
+  [hackrdotsh/ghostty-shaders](https://github.com/hackrdotsh/ghostty-shaders).
+- An installed shader is never overwritten, so edits you make to it (colors,
+  easing) survive switching back and forth.
+- hauntty manages one shader at a time. If your config already stacks several
+  `custom-shader` lines it refuses to replace them; press `x` or edit the file.
+- Cursor effects can freeze when Ghostty loses focus; set **Settings › Shader
+  animation** to `always` to keep them running.
 
 ### Set up terminal tools
 
@@ -209,6 +240,25 @@ Choosing a file fills the path; press `Enter` again to import it. `Tab` or `Esc`
 returns from the browser to the path field.
 
 ## What's new
+
+### v1.2.0
+
+- **Custom shaders** — press `5` for a curated list of popular community Ghostty
+  shaders: cursor effects that animate as you type and move (smear, blaze, warp,
+  ripple, sonic boom) and screen-wide effects (CRT, bloom, starfield, code rain).
+  `Enter` downloads the selected shader to `<config-dir>/shaders/` and points
+  `custom-shader` at it; `x` clears every `custom-shader` line. Shader source is never
+  bundled — each file is fetched from its upstream repository pinned to a reviewed
+  commit and keeps its own license, shown alongside the shader. An installed copy is
+  never overwritten, so edits you make to it survive switching back and forth, and
+  hauntty refuses to replace a stack of several `custom-shader` lines rather than
+  silently collapsing it to one.
+
+> **Why 1.2.0 and not 1.1.1.** The Shaders tab adds a capability rather than
+> correcting one, so semver makes this a minor release; a patch number would tell
+> anyone reading the version — or the Homebrew formula — that nothing new had
+> landed. Nothing existing changes behaviour and no config hauntty already wrote
+> needs rewriting, so there is no reason to go to 2.0.0 either.
 
 ### v1.1.0
 

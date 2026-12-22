@@ -23,6 +23,7 @@ pub enum Tab {
     Settings,
     Starship,
     Tools,
+    Shaders,
 }
 
 /// The current interaction mode (drives which overlay/handler is active).
@@ -105,6 +106,8 @@ enum FetchMsg {
     DownloadTheme(std::result::Result<String, String>),
     ListStarship(std::result::Result<Vec<RemoteStarshipPreset>, String>),
     DownloadStarship(std::result::Result<(String, String), String>),
+    /// Catalog index and downloaded source of a shader.
+    DownloadShader(std::result::Result<(usize, String), String>),
 }
 
 pub struct App {
@@ -137,6 +140,9 @@ pub struct App {
     pub starship_filter: String,
     pub starship_filtered: Vec<usize>,
 
+    // Shaders tab (indexes hauntty::shaders::CATALOG)
+    pub shader_selected: usize,
+
     // Overlays
     pub toast: Option<Toast>,
     pub confirm: Option<ConfirmState>,
@@ -157,6 +163,11 @@ pub struct App {
     /// Spinner animation tick.
     #[cfg(feature = "online")]
     pub spinner: usize,
+    /// Catalog index of the shader whose download the user is waiting for.
+    /// Any newer shader action clears it, so a download that lands late can no
+    /// longer overwrite the choice the user has made since.
+    #[cfg(feature = "online")]
+    pending_shader: Option<usize>,
     /// Receiver for an in-flight release check, if any.
     #[cfg(feature = "online")]
     update_rx: Option<Receiver<Result<UpdateStatus, String>>>,
@@ -205,6 +216,7 @@ impl App {
             starship_selected: 0,
             starship_filter: String::new(),
             starship_filtered: Vec::new(),
+            shader_selected: 0,
             toast: None,
             confirm: None,
             input: None,
@@ -218,6 +230,8 @@ impl App {
             fetch_rx: None,
             #[cfg(feature = "online")]
             fetching: false,
+            #[cfg(feature = "online")]
+            pending_shader: None,
             #[cfg(feature = "online")]
             spinner: 0,
             #[cfg(feature = "online")]
@@ -441,6 +455,7 @@ impl App {
             // Abandon any in-flight request; its result will be dropped.
             self.fetch_rx = None;
             self.fetching = false;
+            self.pending_shader = None;
         }
         self.mode = Mode::Normal;
     }
@@ -556,6 +571,28 @@ impl App {
             }
             FetchMsg::DownloadStarship(Err(e)) => {
                 self.toast(ToastKind::Error, format!("Download failed: {e}"));
+            }
+            FetchMsg::DownloadShader(Ok((idx, content))) => {
+                // The user may have cleared the shader or picked another one
+                // while this was in flight; the bytes are still worth keeping,
+                // but only a request that is still current may edit the config.
+                let still_wanted = self.pending_shader == Some(idx);
+                self.pending_shader = None;
+                let Some(spec) = hauntty::shaders::CATALOG.get(idx) else {
+                    return;
+                };
+                match hauntty::shaders::install(&self.paths.shader_dir(), spec, &content) {
+                    Ok((path, _)) if still_wanted => self.turn_on_shader(spec, &path),
+                    Ok(_) => self.toast(
+                        ToastKind::Info,
+                        format!("Downloaded '{}'. Press Enter to use it.", spec.name),
+                    ),
+                    Err(e) => self.toast(ToastKind::Error, format!("Install failed: {e:#}")),
+                }
+            }
+            FetchMsg::DownloadShader(Err(e)) => {
+                self.pending_shader = None;
+                self.toast(ToastKind::Error, format!("Shader download failed: {e}"));
             }
         }
     }
@@ -868,6 +905,142 @@ impl App {
         self.starship_install_rx.is_some()
     }
 
+    // ---- shaders --------------------------------------------------------
+
+    pub fn move_shader(&mut self, delta: i32) {
+        let len = hauntty::shaders::CATALOG.len() as i32;
+        if len == 0 {
+            return;
+        }
+        self.shader_selected = (self.shader_selected as i32)
+            .saturating_add(delta)
+            .clamp(0, len - 1) as usize;
+    }
+
+    pub fn current_shader(&self) -> Option<&'static hauntty::shaders::ShaderSpec> {
+        hauntty::shaders::CATALOG.get(self.shader_selected)
+    }
+
+    /// Whether a catalog shader is downloaded, and whether the config loads it.
+    pub fn shader_state(&self, spec: &hauntty::shaders::ShaderSpec) -> (bool, bool) {
+        let dir = self.paths.shader_dir();
+        let installed = hauntty::shaders::installed_path(&dir, spec).is_file();
+        let active =
+            hauntty::shaders::is_active(&self.config, &self.paths.config_dir(), &dir, spec);
+        (installed, active)
+    }
+
+    /// Enter on a shader: use the installed copy, or download it first.
+    pub fn activate_selected_shader(&mut self) {
+        let Some(spec) = self.current_shader() else {
+            return;
+        };
+        // Checked before downloading so a refusal never costs a fetch.
+        if let Err(e) = hauntty::shaders::ensure_replaceable(&self.config) {
+            self.toast(ToastKind::Error, format!("{e}"));
+            return;
+        }
+        let path = hauntty::shaders::installed_path(&self.paths.shader_dir(), spec);
+        if path.is_file() {
+            self.turn_on_shader(spec, &path);
+            return;
+        }
+        self.download_shader(self.shader_selected);
+    }
+
+    #[cfg(feature = "online")]
+    fn download_shader(&mut self, idx: usize) {
+        if self.fetching {
+            return;
+        }
+        let Some(spec) = hauntty::shaders::CATALOG.get(idx) else {
+            return;
+        };
+        self.fetching = true;
+        self.spinner = 0;
+        self.pending_shader = Some(idx);
+        self.toast(ToastKind::Info, format!("Downloading '{}'…", spec.name));
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.fetch_rx = Some(rx);
+        std::thread::spawn(move || {
+            let res = fetch::download_shader(spec)
+                .map(|content| (idx, content))
+                .map_err(|e| format!("{e:#}"));
+            let _ = tx.send(FetchMsg::DownloadShader(res));
+        });
+    }
+
+    #[cfg(not(feature = "online"))]
+    fn download_shader(&mut self, idx: usize) {
+        let dir = self.paths.shader_dir();
+        let file = hauntty::shaders::CATALOG
+            .get(idx)
+            .map(|s| hauntty::shaders::installed_path(&dir, s));
+        self.toast(
+            ToastKind::Error,
+            format!(
+                "This build can't download shaders — place the file at {}",
+                file.map(|p| p.display().to_string()).unwrap_or_default()
+            ),
+        );
+    }
+
+    /// Point the config at an installed shader and save (with backup).
+    fn turn_on_shader(&mut self, spec: &hauntty::shaders::ShaderSpec, path: &std::path::Path) {
+        #[cfg(feature = "online")]
+        {
+            self.pending_shader = None;
+        }
+        if let Err(e) = hauntty::shaders::activate(&mut self.config, path) {
+            self.toast(ToastKind::Error, format!("{e}"));
+            return;
+        }
+        match self.config.save() {
+            Ok(_) => {
+                self.dirty = false;
+                self.toast(
+                    ToastKind::Success,
+                    format!(
+                        "Shader '{}' on.  Reload Ghostty with ⌘⇧, (cmd+shift+,)",
+                        spec.name
+                    ),
+                );
+            }
+            Err(e) => {
+                self.dirty = true;
+                self.toast(ToastKind::Error, format!("Save failed: {e:#}"));
+            }
+        }
+    }
+
+    /// x: remove every custom-shader line and save (with backup).
+    pub fn clear_shaders(&mut self) {
+        #[cfg(feature = "online")]
+        {
+            self.pending_shader = None;
+        }
+        let n = hauntty::shaders::deactivate(&mut self.config);
+        if n == 0 {
+            self.toast(ToastKind::Info, "No custom shader is set.");
+            return;
+        }
+        match self.config.save() {
+            Ok(_) => {
+                self.dirty = false;
+                self.toast(
+                    ToastKind::Success,
+                    format!(
+                        "Removed {n} custom-shader line(s).  Reload Ghostty with ⌘⇧, (cmd+shift+,)"
+                    ),
+                );
+            }
+            Err(e) => {
+                self.dirty = true;
+                self.toast(ToastKind::Error, format!("Save failed: {e:#}"));
+            }
+        }
+    }
+
     // ---- input overlay submit -----------------------------------------
 
     pub fn submit_input(&mut self) {
@@ -1094,7 +1267,7 @@ impl App {
                 return;
             }
             let len = f.filtered.len() as i32;
-            f.selected = (f.selected as i32 + delta).clamp(0, len - 1) as usize;
+            f.selected = (f.selected as i32).saturating_add(delta).clamp(0, len - 1) as usize;
         }
     }
 
@@ -1680,5 +1853,214 @@ mod tests {
         let toast = app.toast.as_ref().unwrap();
         assert_eq!(toast.kind, ToastKind::Error);
         assert!(toast.text.contains("offline"));
+    }
+
+    fn install_fake_shader(app: &App, id: &str) -> std::path::PathBuf {
+        let spec = hauntty::shaders::CATALOG
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap();
+        let body = "void mainImage(out vec4 c, in vec2 p) { c = vec4(1.0); }\n";
+        hauntty::shaders::install(&app.paths.shader_dir(), spec, body)
+            .unwrap()
+            .0
+    }
+
+    fn select_shader(app: &mut App, id: &str) {
+        app.tab = Tab::Shaders;
+        app.shader_selected = hauntty::shaders::CATALOG
+            .iter()
+            .position(|s| s.id == id)
+            .unwrap();
+    }
+
+    #[test]
+    fn installed_shader_activates_and_saves_with_backup() {
+        let (mut app, dir) = test_app("shader-on", "# keep me\nfont-size = 14\n");
+        let path = install_fake_shader(&app, "cursor_smear");
+        select_shader(&mut app, "cursor_smear");
+        app.activate_selected_shader();
+
+        let saved = std::fs::read_to_string(dir.0.join("config")).unwrap();
+        assert!(saved.starts_with("# keep me\nfont-size = 14\n"), "{saved}");
+        assert!(saved.contains(&format!("custom-shader = \"{}\"", path.display())));
+        assert!(!app.dirty);
+        let spec = app.current_shader().unwrap();
+        assert_eq!(app.shader_state(spec), (true, true));
+        assert!(std::fs::read_dir(&dir.0).unwrap().any(|e| e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("config.bak.")));
+
+        // Switching replaces rather than stacks; x turns it off.
+        install_fake_shader(&app, "bloom");
+        select_shader(&mut app, "bloom");
+        app.activate_selected_shader();
+        assert_eq!(app.config.count("custom-shader"), 1);
+        app.clear_shaders();
+        let saved = std::fs::read_to_string(dir.0.join("config")).unwrap();
+        assert!(!saved.contains("custom-shader"), "{saved}");
+    }
+
+    #[test]
+    fn stacked_shaders_are_refused_without_touching_the_config() {
+        let original = "custom-shader = a.glsl\ncustom-shader = b.glsl\n";
+        let (mut app, dir) = test_app("shader-stack", original);
+        install_fake_shader(&app, "cursor_blaze");
+        select_shader(&mut app, "cursor_blaze");
+        app.activate_selected_shader();
+        assert_eq!(app.toast.as_ref().unwrap().kind, ToastKind::Error);
+        assert_eq!(
+            std::fs::read_to_string(dir.0.join("config")).unwrap(),
+            original
+        );
+        #[cfg(feature = "online")]
+        assert!(!app.fetching, "a refusal must not start a download");
+    }
+
+    /// Deliver a completed shader download, as `poll_background` sees it.
+    /// The real start of a download spawns a network thread, so tests set up
+    /// the in-flight state themselves and hand the result straight over.
+    #[cfg(feature = "online")]
+    fn deliver_shader_download(app: &mut App, id: &str, content: &str) {
+        let idx = hauntty::shaders::CATALOG
+            .iter()
+            .position(|s| s.id == id)
+            .unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.fetch_rx = Some(rx);
+        app.fetching = true;
+        tx.send(FetchMsg::DownloadShader(Ok((idx, content.to_string()))))
+            .unwrap();
+        app.poll_background();
+    }
+
+    #[cfg(feature = "online")]
+    const FAKE_SHADER: &str = "void mainImage(out vec4 c, in vec2 p) { c = vec4(1.0); }\n";
+
+    #[cfg(feature = "online")]
+    #[test]
+    fn a_download_the_user_is_still_waiting_for_activates_on_arrival() {
+        let (mut app, dir) = test_app("shader-race-wanted", "font-size = 14\n");
+        let idx = hauntty::shaders::CATALOG
+            .iter()
+            .position(|s| s.id == "bloom")
+            .unwrap();
+        // The state `download_shader` leaves behind, with no newer action since.
+        select_shader(&mut app, "bloom");
+        app.pending_shader = Some(idx);
+
+        deliver_shader_download(&mut app, "bloom", FAKE_SHADER);
+        let installed = app.paths.shader_dir().join("bloom.glsl");
+        let saved = std::fs::read_to_string(dir.0.join("config")).unwrap();
+        assert!(
+            saved.contains(&format!("custom-shader = \"{}\"", installed.display())),
+            "an awaited download must still switch the shader on: {saved}"
+        );
+        assert_eq!(app.pending_shader, None, "the request is spent either way");
+    }
+
+    #[cfg(feature = "online")]
+    #[test]
+    fn clearing_shaders_wins_over_a_download_in_flight() {
+        let (mut app, dir) = test_app("shader-race-clear", "font-size = 14\n");
+        install_fake_shader(&app, "cursor_smear");
+        select_shader(&mut app, "cursor_smear");
+        app.activate_selected_shader();
+        assert_eq!(app.config.count("custom-shader"), 1);
+
+        // The user asks for a shader that must be downloaded, then changes
+        // their mind and clears while it is still in flight.
+        select_shader(&mut app, "bloom");
+        app.clear_shaders();
+        assert_eq!(app.config.count("custom-shader"), 0);
+
+        deliver_shader_download(&mut app, "bloom", FAKE_SHADER);
+        assert_eq!(
+            app.config.count("custom-shader"),
+            0,
+            "a download landing after the user cleared must not re-enable a shader"
+        );
+        let saved = std::fs::read_to_string(dir.0.join("config")).unwrap();
+        assert!(!saved.contains("custom-shader"), "{saved}");
+    }
+
+    #[cfg(feature = "online")]
+    #[test]
+    fn a_newer_shader_choice_wins_over_a_download_in_flight() {
+        let (mut app, dir) = test_app("shader-race-switch", "font-size = 14\n");
+        let smear = install_fake_shader(&app, "cursor_smear");
+
+        // bloom is downloading; meanwhile the user picks an installed shader.
+        select_shader(&mut app, "bloom");
+        select_shader(&mut app, "cursor_smear");
+        app.activate_selected_shader();
+
+        deliver_shader_download(&mut app, "bloom", FAKE_SHADER);
+        let saved = std::fs::read_to_string(dir.0.join("config")).unwrap();
+        assert!(
+            saved.contains(&format!("custom-shader = \"{}\"", smear.display())),
+            "the shader the user chose last must survive a later download: {saved}"
+        );
+        assert_eq!(app.config.count("custom-shader"), 1);
+    }
+
+    #[test]
+    fn end_and_home_jump_to_the_last_and_first_shader() {
+        let (mut app, _dir) = test_app("shader-ends", "font-size = 14\n");
+        let last = hauntty::shaders::CATALOG.len() - 1;
+        assert!(last > 0, "catalog needs two entries to jump between");
+
+        // Off the first row first: End from row 0 never overflowed.
+        app.move_shader(1);
+        app.move_shader(i32::MAX);
+        assert_eq!(
+            app.shader_selected, last,
+            "End must land on the last shader"
+        );
+
+        app.move_shader(-(i32::MAX));
+        assert_eq!(app.shader_selected, 0, "Home must land on the first shader");
+    }
+
+    #[test]
+    fn end_and_home_jump_to_the_last_and_first_theme() {
+        let (mut app, dir) = test_app("theme-ends", "font-size = 14\n");
+        let bundled = dir.0.join("bundled");
+        for name in ["Aardvark", "Mongoose", "Zebra"] {
+            std::fs::write(bundled.join(name), "foreground = #f8f8f2\n").unwrap();
+        }
+        app.reload_themes();
+        let last = app.filtered.len() - 1;
+        assert!(last > 0, "need several themes to jump between");
+
+        app.move_theme(1);
+        app.move_theme(i32::MAX);
+        assert_eq!(app.theme_selected, last, "End must land on the last theme");
+
+        app.move_theme(-(i32::MAX));
+        assert_eq!(app.theme_selected, 0, "Home must land on the first theme");
+    }
+
+    #[test]
+    fn end_and_home_jump_to_the_last_and_first_starship_preset() {
+        let (mut app, _dir) = test_app("starship-ends", "font-size = 14\n");
+        app.recompute_starship_filter();
+        let last = app.starship_filtered.len() - 1;
+        assert!(last > 0, "need several presets to jump between");
+
+        app.move_starship(1);
+        app.move_starship(i32::MAX);
+        assert_eq!(
+            app.starship_selected, last,
+            "End must land on the last preset"
+        );
+
+        app.move_starship(-(i32::MAX));
+        assert_eq!(
+            app.starship_selected, 0,
+            "Home must land on the first preset"
+        );
     }
 }
